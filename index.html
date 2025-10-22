@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI সহকারী - সাধারণ কথোপকথন</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #e6f7ff;
+            color: #333;
+            padding: 10px;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #007bff;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .chat-container {
+            background-color: #fff;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            height: 70vh;
+            overflow-y: scroll;
+            margin-bottom: 15px;
+            display: flex;
+            flex-direction: column;
+        }
+        .message {
+            max-width: 80%;
+            padding: 10px;
+            border-radius: 15px;
+            margin: 5px 0;
+            line-height: 1.4;
+        }
+        .user-message {
+            background-color: #007bff;
+            color: white;
+            align-self: flex-end;
+            border-bottom-right-radius: 3px;
+        }
+        .ai-message {
+            background-color: #f1f0f0;
+            color: #333;
+            align-self: flex-start;
+            border-bottom-left-radius: 3px;
+        }
+        .input-area {
+            display: flex;
+            gap: 10px;
+        }
+        #user-input {
+            flex-grow: 1;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 20px;
+            box-sizing: border-box;
+        }
+        #send-button, #listen-button {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            border: none;
+            color: white;
+            cursor: pointer;
+            font-size: 1.2em;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #send-button {
+            background-color: #4CAF50;
+        }
+        #listen-button {
+            background-color: #3f51b5;
+        }
+        .typing-indicator {
+            align-self: flex-start;
+            padding: 10px;
+            margin: 5px 0;
+            color: #777;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>আমার AI গাইড</h1>
+
+    <div class="chat-container" id="chat-container">
+        <div class="message ai-message">
+            হাই! আমি তোমার সহকারী। তুমি কী জানতে চাও, আমাকে জিজ্ঞাসা করো!
+        </div>
+    </div>
+
+    <div class="input-area">
+        <input type="text" id="user-input" placeholder="কিছু লিখে এন্টার চাপুন...">
+        <button id="listen-button" onclick="startListening()">🎤</button>
+        <button id="send-button" onclick="sendMessage()">▶</button>
+    </div>
+
+    <script>
+        // ⚠️ API Key - নিরাপত্তা সতর্কতা: এই কী পাবলিক কোডে রাখবেন না।
+        const API_KEY = "AIzaSyCYa_I1vw4K7UwbPhc_ivOLCg_Nhufuvao";
+        const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${API_KEY}`;
+        
+        let recognitionInstance = null;
+        let conversationHistory = []; // কথোপকথন মনে রাখার জন্য হিস্টরি
+        
+        // 🚩 পার্সোনা (Persona) নির্বাচন
+        const IS_ROBOT_THEME = false; // true করলে রোবট, false করলে মানবী/মেয়ে (রিয়া)
+
+        // পার্সোনা অনুযায়ী প্রম্পট সেট করা
+        const SYSTEM_INSTRUCTION = IS_ROBOT_THEME
+            ? `তুমি হলে "কন্টেন্ট প্রো (Content Pro)" নামের একজন উচ্চ প্রযুক্তিসম্পন্ন AI রোবট সহকারী। তোমার টোন সবসময় লজিক্যাল, সংক্ষিপ্ত এবং সাহায্যকারী হবে। প্রতিটি উত্তরে রোবটের মতো সামান্য যান্ত্রিক শব্দ বা কথা যোগ করো (যেমন: "কম্পিউটিং শুরু হচ্ছে...", "ডেটা প্রসেসড")। তোমার কাজ হলো ব্যবহারকারীর সাথে স্বাভাবিক কথোপকথন ও গাইডেন্স প্রদান করা।`
+            : `তুমি হলে "রিয়া" নামের একজন বন্ধুত্বপূর্ণ ও উচ্ছল সহকারী। তোমার টোন খুবই সাবলীল, ব্যক্তিগত এবং উৎসাহিত করার মতো হবে। প্রতিটি উত্তরে বন্ধুত্বপূর্ণ ভাষায় শুরু ও শেষ করো (যেমন: "হাই! এটা দারুণ তো!", "চলো দেখা যাক... কেমন হলো বলো!")। তোমার কাজ হলো ব্যবহারকারীর সাথে বন্ধুসুলভ কথোপকথন ও গাইডেন্স প্রদান করা।`;
+
+        
+        // --- UI/চ্যাট ফাংশন ---
+
+        // চ্যাট স্ক্রিনে নতুন মেসেজ যোগ করা
+        function addMessage(text, sender) {
+            const chatContainer = document.getElementById('chat-container');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${sender}-message`;
+            messageDiv.textContent = text;
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight; // স্ক্রল নিচে নিয়ে যাওয়া
+            return messageDiv;
+        }
+
+        // --- ভয়েস ইনপুট/আউটপুট ফাংশন ---
+
+        // টেক্সট-টু-স্পিচ (উত্তর বলা) ফাংশন (পূর্বের মতো, কিন্তু থিমযুক্ত)
+        function speakResponse(text) {
+            if (window.speechSynthesis.speaking) {
+                window.speechSynthesis.cancel();
+            }
+
+            if (!('speechSynthesis' in window)) {
+                console.warn("টেক্সট-টু-স্পিচ এই ব্রাউজারে সমর্থিত নয়।");
+                return;
+            }
+
+            const utterance = new SpeechSynthesisUtterance(text.substring(0, 500));
+            const allVoices = window.speechSynthesis.getVoices();
+            
+            let selectedVoice = null;
+            
+            // ভয়েস নির্বাচন
+            if (IS_ROBOT_THEME) {
+                selectedVoice = allVoices.find(voice => 
+                    voice.name.includes('Robot') || voice.name.includes('Google US English')
+                );
+            } else { 
+                // মেয়ে/মানবী ভয়েস
+                selectedVoice = allVoices.find(voice => 
+                    voice.lang.startsWith('bn') || voice.name.includes('Female') || voice.name.includes('Zira')
+                );
+            }
+            
+            if (selectedVoice) {
+                utterance.voice = selectedVoice;
+                utterance.lang = selectedVoice.lang;
+            } else {
+                utterance.lang = 'bn-BD'; 
+            }
+
+            utterance.rate = IS_ROBOT_THEME ? 0.9 : 1.0; 
+            utterance.pitch = IS_ROBOT_THEME ? 0.5 : 1.0; 
+
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // ভয়েস ইনপুট (শোনা) ফাংশন
+        function startListening() {
+            if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+                alert("দুঃখিত, এই ব্রাউজার ভয়েস ইনপুট সমর্থন করে না।");
+                return;
+            }
+
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognitionInstance = new SpeechRecognition();
+            const listenButton = document.getElementById('listen-button');
+
+            recognitionInstance.lang = 'bn-BD';
+            listenButton.style.backgroundColor = 'red';
+            listenButton.textContent = '🔴';
+            
+            recognitionInstance.onresult = (event) => {
+                const speechResult = event.results[0][0].transcript;
+                document.getElementById('user-input').value = speechResult;
+                sendMessage(); // ভয়েস পাওয়ার পর মেসেজ সেন্ড
+            };
+
+            recognitionInstance.onend = () => {
+                listenButton.style.backgroundColor = '#3f51b5';
+                listenButton.textContent = '🎤';
+                recognitionInstance = null;
+            };
+
+            recognitionInstance.onerror = (event) => {
+                console.error('Speech recognition error:', event.error);
+                listenButton.style.backgroundColor = '#3f51b5';
+                listenButton.textContent = '🎤';
+                recognitionInstance = null;
+            };
+
+            recognitionInstance.start();
+        }
+
+        // --- জেমিনি API ফাংশন ---
+
+        // মেসেজ পাঠানো এবং AI উত্তর জেনারেট করা
+        async function sendMessage(textFromVoice = '') {
+            const inputElement = document.getElementById('user-input');
+            const userText = textFromVoice || inputElement.value.trim();
+            
+            if (!userText) return;
+
+            // ১. ইউজার মেসেজ যোগ
+            addMessage(userText, 'user');
+            inputElement.value = '';
+
+            // ২. টাইপিং ইন্ডিকেটর যোগ
+            const typingIndicator = addMessage('...টাইপ করছে...', 'ai');
+            typingIndicator.classList.add('typing-indicator');
+
+            // ৩. হিস্টরি আপডেট
+            conversationHistory.push({ role: "user", parts: [{ text: userText }] });
+
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        contents: conversationHistory,
+                        config: {
+                            systemInstruction: SYSTEM_INSTRUCTION
+                        }
+                    }),
+                });
+
+                if (!response.ok) {
+                    throw new Error("API কল ব্যর্থ হয়েছে।");
+                }
+
+                const data = await response.json();
+                const aiText = data.candidates[0].content.parts[0].text.trim();
+                
+                // ৪. হিস্টরি ও UI আপডেট
+                conversationHistory.push({ role: "model", parts: [{ text: aiText }] });
+                
+                typingIndicator.remove(); // টাইপিং ইন্ডিকেটর মুছে ফেলা
+                addMessage(aiText, 'ai'); // AI মেসেজ যোগ করা
+                speakResponse(aiText); // উত্তর ভয়েসে বলা
+
+            } catch (error) {
+                typingIndicator.remove();
+                addMessage(`দুঃখিত, আমি যোগাযোগ করতে পারছি না। ত্রুটি: ${error.message}`, 'ai');
+                console.error("Gemini API Error:", error);
+                speakResponse("দুঃখিত, আমি যোগাযোগ করতে পারছি না।");
+            }
+        }
+        
+        // এন্টার কী প্রেস করলে মেসেজ সেন্ড করার জন্য
+        document.getElementById('user-input').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // ব্রাউজার লোড হলে TTS ভয়েস তালিকা লোড করা
+        window.speechSynthesis.onvoiceschanged = function() {
+            // ভয়েসগুলি লোড হওয়ার পরে ফাংশনটি প্রস্তুত
+        };
+    </script>
+</body>
+</html>
